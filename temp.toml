@@ -1,3 +1,0 @@
-DATABASE_URL= "postgresql://neondb_owner:npg_4HNvWlOYJ6mD@ep-purple-butterfly-bi5oly96-pooler.c-5.ap-southeast-1.aws.neon.tech/neondb?channel_binding=require&sslmode=require"
-DATABASE_URL_UNPOOLED = "postgresql://neondb_owner:npg_4HNvWlOYJ6mD@ep-purple-butterfly-bi5oly96.c-5.ap-southeast-1.aws.neon.tech/neondb?channel_binding=require&sslmode=require" 
-NEON_BRANCH="production"
