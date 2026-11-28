@@ -1,5 +1,10 @@
 .env
+.agents
+
+.env.local
 .streamlit/secrets.toml
+.neon_config/
+.neon
 .venv/
 __pycache__/
 *.py[cod]
@@ -10,3 +15,4 @@ data/raw/fundamentals/
 data/raw/archive/
 data/backups/
 data/market_research.sqlite*
+node_modules/

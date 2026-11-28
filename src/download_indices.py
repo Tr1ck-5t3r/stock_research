@@ -19,7 +19,7 @@ from src.config import (
 )
 from src.sources import nifty_indices, yahoo_finance
 from src.storage.raw_archive import archive_frame
-from src.storage.sqlite_store import import_legacy_csvs, latest_observation_date, upsert_observations
+from src.storage.postgres_store import latest_observation_date, upsert_observations
 
 
 def _last_date(index_name: str, series_type: str, source: str) -> date | None:
@@ -72,9 +72,6 @@ def _write_pull(index_name: str, series_type: str, source: str, frame: pd.DataFr
 
 def collect(backfill: bool = False, end_date: date | None = None) -> int:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
-    imported = import_legacy_csvs()
-    if imported:
-        print(f"Imported {imported} rows from the original CSVs; those files were left unchanged.")
     end = end_date or datetime.now().astimezone().date()
     client = nifty_indices.NiftyIndicesClient()
     errors = []

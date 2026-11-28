@@ -13,15 +13,12 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from src.config import (
-    BACKUP_DIR,
     BASE_DIR,
-    DATABASE_PATH,
-    HISTORY_START_DATE,
     HOLIDAY_FILE,
     INDEX_SERIES,
     REPORT_DIR,
 )
-from src.storage.sqlite_store import backup_database, latest_observation_date, record_run
+from src.storage.postgres_store import database_has_observations, latest_observation_date, record_run
 
 IST = ZoneInfo("Asia/Kolkata")
 DATA_RETRIES = 3
@@ -104,7 +101,7 @@ def main() -> None:
             if not expected_market_day(day):
                 log_message(log, "No NSE equity session today (weekend or listed holiday); skipped without creating a snapshot.")
                 return
-            if DATABASE_PATH.exists():
+            if database_has_observations():
                 latest = official_latest_dates()
                 if all(value == day.isoformat() for value in latest.values()):
                     log_message(log, f"All official series already contain {day}; duplicate daily run skipped.")
@@ -144,10 +141,8 @@ def main() -> None:
             if os.getenv("NOTION_TOKEN") and os.getenv("NOTION_DATABASE_ID"):
                 run_command([sys.executable, "-m", "src.notion_sync"], log, log_path)
 
-            backup_path = BACKUP_DIR / f"market_research_{datetime.now(IST).strftime('%Y%m%dT%H%M%S')}.sqlite"
-            backup_database(backup_path)
-            record_run(run_id, "success", f"Snapshot date {snapshot_date}; backup {backup_path.name}", started_at)
-            log_message(log, f"Pipeline succeeded for market data date {snapshot_date}; SQLite backup: {backup_path}.")
+            record_run(run_id, "success", f"Snapshot date {snapshot_date}; stored in Neon Postgres", started_at)
+            log_message(log, f"Pipeline succeeded for market data date {snapshot_date}; canonical store: Neon Postgres.")
         except Exception as exc:
             try:
                 record_run(run_id, "failed", str(exc), started_at)

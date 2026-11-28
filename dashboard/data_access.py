@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import datetime, timezone
-from pathlib import Path
+import os
 
 import pandas as pd
 import streamlit as st
@@ -17,41 +15,40 @@ from src.analyze_indices import (
     latest_summary,
     quality_report,
 )
-from src.config import DATABASE_PATH, REPORT_DIR
-
-
-def _readonly_connection(database_path: Path) -> sqlite3.Connection:
-    """Open SQLite in read-only mode so the app cannot mutate canonical data."""
-    uri = f"file:{database_path.resolve().as_posix()}?mode=ro"
-    return sqlite3.connect(uri, uri=True, timeout=10)
+from src.config import BASE_DIR
+from src.storage.postgres_store import connect, load_observations
 
 
 @st.cache_data(ttl=180, show_spinner=False)
-def load_dashboard_data(database_path: str | None = None) -> dict[str, pd.DataFrame]:
-    """Load observations and derive the same metrics as the batch pipeline."""
-    path = Path(database_path) if database_path else DATABASE_PATH
-    if not path.exists():
-        raise FileNotFoundError(
-            f"Market database not found at {path}. Run `python -m src.run_daily --backfill` first."
-        )
+def load_dashboard_data() -> dict[str, pd.DataFrame]:
+    """Load Neon/Postgres observations and derive the batch pipeline metrics."""
+    from dotenv import load_dotenv
+
+    load_dotenv(BASE_DIR / ".env", override=False)
+    database_url = os.getenv("DATABASE_URL")
     try:
-        with _readonly_connection(path) as connection:
-            observations = pd.read_sql_query(
-                "SELECT * FROM index_observations "
-                "ORDER BY index_name, series_type, observation_date, source",
-                connection,
-                parse_dates=["observation_date"],
-            )
-            runs = pd.read_sql_query(
+        database_url = st.secrets.get("DATABASE_URL") or database_url
+    except Exception:
+        # No Streamlit secrets file is expected during local development.
+        pass
+    if not database_url:
+        raise RuntimeError("DATABASE_URL is missing. Set it in .env locally or in Streamlit secrets when hosted.")
+    try:
+        observations = load_observations(database_url=database_url)
+        with connect(database_url) as connection:
+            rows = connection.run(
                 "SELECT run_id, started_at_utc, finished_at_utc, status, message "
-                "FROM run_log ORDER BY started_at_utc DESC LIMIT 20",
-                connection,
-            )
-    except sqlite3.OperationalError as exc:
-        raise RuntimeError(f"Could not read the research database: {exc}") from exc
+                "FROM run_log ORDER BY started_at_utc DESC LIMIT 20"
+            ).fetchall()
+        runs = pd.DataFrame.from_records(
+            rows,
+            columns=["run_id", "started_at_utc", "finished_at_utc", "status", "message"],
+        )
+    except Exception as exc:
+        raise RuntimeError(f"Could not read the Neon Postgres research database: {exc}") from exc
 
     if observations.empty:
-        raise ValueError("The market database has no observations yet. Run the collection pipeline first.")
+        raise ValueError("The Postgres database has no observations yet. Run the SQLite migration first.")
 
     daily = indicators(observations)
     return {

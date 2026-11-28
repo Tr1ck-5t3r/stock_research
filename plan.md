@@ -11,19 +11,21 @@ The dashboard is an educational research aid. It should explain what each measur
 | Market universe | NIFTY 50, NIFTY NEXT 50, NIFTY BANK, NIFTY IT, NIFTY AUTO, NIFTY PHARMA, NIFTY FMCG, plus NIFTY 50 TRI | Start with these eight official series; do not expand the universe until the first dashboard is useful. |
 | Collection | `src/download_indices.py`; official Nifty Indices history is primary, Yahoo Finance is a separate PR cross-check | Preserve primary-source labels and show cross-check warnings as data-quality information. |
 | Historical coverage | Backfill target begins 2016-11-28; each series reports its actual coverage | Use real start/end dates; do not imply every index has a full ten years if it did not exist or lacks data. |
-| Storage | Immutable CSV source archives in `data/raw/archive/`; canonical SQLite database at `data/market_research.sqlite`; timestamped SQLite backups | SQLite remains the source of truth. Notion is for selected reporting and research workflow, not the historical store. |
+| Storage | Immutable source CSV archives plus canonical Neon Postgres on the `production` branch; the migrated SQLite file remains locally as a read-only rollback copy | Neon Postgres is now the source of truth. `DATABASE_URL` (pooled) serves normal app traffic; `DATABASE_URL_UNPOOLED` is used for schema changes and migration. |
+| Neon setup and migration | Neon CLI config is linked to `production`; deploy completed and pulled variables into the ignored local `.env`. The initial schema and existing SQLite backfill have been migrated. | Migration copied 37,083 observations and 2 run records. SQLite remains unchanged locally as a rollback copy. |
 | Analysis and exports | `src/analyze_indices.py` writes `index_observations.parquet`, `index_indicators.parquet`/CSV, latest summary, coverage, source comparison, quality report and return correlation under `data/` | Reuse these outputs and calculations. Avoid duplicate calculations inside Notion. |
 | Existing indicators | Daily, 1-month, 3-month and 1-year return; 1-year realized volatility; 50/200-session averages; price vs averages; drawdown; coverage CAGR | These are the initial dashboard measures. RSI, valuation, market breadth and rolling-return distributions are not yet implemented. |
 | Notion | `src/notion_sync.py` upserts the latest row per index/series/date to the existing **Daily Index Snapshots** database, including indicators, coverage and official source link | Extend this integration for dashboard-friendly rollups only after preserving the existing snapshot workflow. The current sync does not backfill all ten years into Notion. |
-| Streamlit dashboard | Initial local app scaffold is now in `dashboard/`: Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre. It reads SQLite in read-only mode and reuses current analysis functions. | The first implementation is written but has not yet been launched in the user's environment. Run it locally and address any runtime issues before treating the pages as validated. |
-| Automation | `src/run_daily.py` is intended for Windows Task Scheduler at 6:30 PM IST; it checks sessions/freshness, runs collection and analysis, syncs Notion when configured, then backs up SQLite | Keep this schedule. The dashboard should not depend on a successful run occurring on a market holiday. |
+| Streamlit dashboard | `dashboard/` provides Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre. It reads Neon Postgres and reuses current analysis functions. | Python driver is pure-Python `pg8000`; the app reads with the pooled Neon URL. Python compilation, AppTest and a loopback health check passed. |
+| Automation | `src/run_daily.py` is intended for Windows Task Scheduler at 6:30 PM IST; it checks sessions/freshness, runs collection and analysis, and syncs Notion when configured. | Keep this schedule. Pipeline data and run history now go to Neon Postgres; the old SQLite backup step has been retired. Confirm Neon restore/PITR availability for the account plan. |
 | Fundamentals | Watchlist-based Yahoo Finance collection and ratio report exist as exploratory utilities | Treat these as secondary and unverified. Validate financial figures against company filings before showing them as conclusions. |
 
 ### Existing important paths
 
 - `src/config.py`: index universe, history target, source and output paths.
 - `src/download_indices.py`, `src/sources/`: data collection.
-- `src/storage/`: archive and SQLite operations.
+- `src/storage/`: raw archive helpers, Postgres schema and Neon data access.
+- `src/migrate_sqlite_to_postgres.py`: repeatable read-only SQLite-to-Postgres migration.
 - `src/analyze_indices.py`: reproducible index analysis and exports.
 - `src/notion_sync.py`: current Notion snapshot upsert.
 - `src/run_daily.py`: scheduled orchestration.
@@ -93,7 +95,7 @@ These are pages in one application, not separate applications. Release only the 
 - A drawdown chart for the selected benchmark.
 - A coverage/data-quality table.
 
-The Streamlit app can display the full daily history from SQLite/Parquet in interactive charts. Notion native charts remain optional for small summary datasets; Notion currently limits charts to 200 groups per axis, so a ten-year daily series should not be pushed there. A monthly Notion rollup (about 120 points over ten years) is a possible complement, not a prerequisite for the app. Confirm current chart availability and workspace plan before relying on native Notion charts. See [Notion chart views](https://www.notion.com/help/charts).
+The Streamlit app can display the full daily history from Neon Postgres/Parquet in interactive charts. Notion native charts remain optional for small summary datasets; Notion currently limits charts to 200 groups per axis, so a ten-year daily series should not be pushed there. A monthly Notion rollup (about 120 points over ten years) is a possible complement, not a prerequisite for the app. Confirm current chart availability and workspace plan before relying on native Notion charts. See [Notion chart views](https://www.notion.com/help/charts).
 
 ## 4. Application, data and Notion design
 
@@ -102,14 +104,14 @@ The Streamlit app can display the full daily history from SQLite/Parquet in inte
 ```text
 Official Nifty history + Yahoo PR cross-check
                  -> immutable raw CSV archives
-                 -> SQLite canonical data
+                 -> Neon Postgres canonical data
                  -> Python indicators and monthly rollups
                  -> Parquet/CSV reports
                  -> Streamlit application (interactive analytics)
                  -> selected daily/monthly Notion reporting and links
 ```
 
-- Continue storing all historical observations in SQLite and preserving source responses in the archive.
+- Continue storing all historical observations in Neon Postgres and preserving source responses in the archive.
 - Do not copy the complete daily ten-year time series into Notion. The existing sync publishes current snapshots and is not a historical importer.
 - Add a deterministic monthly summary export from canonical official observations. Keep both the source date and aggregation rule (for example, month-end observation) in the output.
 - Keep each index and series type distinct. Never merge PR and TRI into one value series.
@@ -127,13 +129,13 @@ dashboard/
   components/            # reusable KPI cards, charts, filters and tables
 src/
   analytics/             # shared calculation functions, extracted incrementally
-  data_access/           # read-only SQLite/Parquet access for the app
+  data_access/           # read-only Neon Postgres/Parquet access for the app
   ...                    # existing collection, storage and orchestration modules
-data/                    # existing raw, processed, reports, SQLite and backups
+data/                    # existing raw, processed, reports and local SQLite migration archive
 ```
 
 - Use Streamlit's recommended `st.Page` and `st.navigation` multipage pattern; keep page rendering separate from calculations and database queries. See [Streamlit multipage apps](https://docs.streamlit.io/develop/concepts/multipage-apps/overview).
-- Build read-only repositories for SQLite/Parquet access. Do not let UI callbacks write market observations or mutate the canonical database.
+- Build read-only repositories for Neon Postgres/Parquet access. Do not let UI callbacks write market observations or mutate the canonical database.
 - Move or wrap calculations into reusable analytics functions only when the app needs them. The application and batch reports should call the same calculation functions to prevent two definitions of volatility, returns or drawdown.
 - Make common components reusable: index/series selectors, date filters, KPI cards with explanations, charts, quality badges and CSV downloads.
 - Start with simple filters and the seven official index names plus PR/TRI. Derive selectable options from configuration/data, not duplicated hardcoded lists across pages.
@@ -142,10 +144,10 @@ data/                    # existing raw, processed, reports, SQLite and backups
 
 ### Local use, Notion link and eventual embed
 
-- First run Streamlit locally on the Windows machine next to the existing SQLite database. Notion can host a normal link to the local app for the same machine; a local URL is not a dependable remote embed for other devices/users.
+- First run Streamlit locally on the Windows machine using the local Neon connection settings. Notion can host a normal link to the local app for the same machine; a local URL is not a dependable remote embed for other devices/users.
 - To embed the interactive app in Notion or access it remotely, deploy it to a private HTTPS-accessible host and test that Notion's embed supports the actual URL. Notion supports many external embeds but some sites refuse embedding, and login-required embeds may not work in Notion desktop/mobile. See [Notion embeds](https://www.notion.com/help/embed-and-connect-other-apps).
 - Before remote hosting, define authentication, authorization, network access and data exposure. Streamlit's OIDC support identifies/authenticates users but is not by itself an authorization policy; restrict access to this private app and its data. See [Streamlit authentication](https://docs.streamlit.io/develop/concepts/connections/authentication).
-- The Notion API sync remains separate from Streamlit rendering. Continue to publish selected daily snapshots; add monthly summaries only if they are useful in Notion's own databases/charts. The app should read canonical local data, not rely on Notion sync success to render.
+- The Notion API sync remains separate from Streamlit rendering. Continue to publish selected daily snapshots; add monthly summaries only if they are useful in Notion's own databases/charts. The app reads canonical Neon data and does not rely on Notion sync success to render.
 
 ### Notion structure
 
@@ -159,17 +161,18 @@ Notion API integration guidance: [Authorization](https://developers.notion.com/g
 
 ## 5. Implementation sequence
 
-### Phase 0 — Confirm the backfill and baseline (mostly complete)
+### Phase 0 — Confirm the backfill and baseline (complete)
 
 - Confirm `data/reports/data_coverage.csv` for all eight official series; review actual start/end dates rather than relying only on the target flag.
-- Confirm latest summary date, source comparison, quality report and backup exist.
+- Confirm latest summary date, source comparison and quality report exist.
+- Migrate the local SQLite observations to Neon Postgres; verify row counts and retain SQLite unchanged as a rollback copy.
 - Keep the normal scheduled collection running; do not repeat the ten-year backfill just to build a dashboard.
 - Write down any coverage gaps or source disagreements to expose in the dashboard.
 
 ### Phase 1 — Prepare dashboard-ready data
 
 - Review current report columns and agree on display names, date and units.
-- Add a generated monthly rollup from official SQLite observations only if you want longer-term summaries in Notion; document the month-end rule and keep PR/TRI separate.
+- Add a generated monthly rollup from official Neon Postgres observations only if you want longer-term summaries in Notion; document the month-end rule and keep PR/TRI separate.
 - Add a normalized-to-100 comparison series for selected indexes over common date ranges.
 - Preserve current indicator calculations; add RSI or rolling-return distributions only if there is a clear dashboard question they answer.
 - Produce an export manifest or small status report listing generation time, latest observation date and source for each output.
@@ -180,11 +183,11 @@ Notion API integration guidance: [Authorization](https://developers.notion.com/g
 
 - Add Streamlit and Plotly as dashboard dependencies without changing the daily runner.
 - Create a single app entry point with `st.Page`/`st.navigation`, a consistent page frame and minimal theme.
-- Add read-only repository functions for the SQLite/Parquet data and summary outputs.
+- Add read-only repository functions for the Neon Postgres/Parquet data and summary outputs.
 - Implement reusable index/series/date filters, KPI explanation cards, chart/table helpers and download controls.
 - Make the app usable locally before considering any hosting or embed work.
 
-**Progress:** the local app entry point, navigation, shared components and read-only SQLite data access have been added under `dashboard/`. Runtime launch and review remain.
+**Progress:** the local app entry point, navigation, shared components and read-only Neon Postgres data access are implemented under `dashboard/`. Compilation, default-page AppTest, database read/upsert check and loopback server health check passed.
 
 **Deliverable:** a maintainable local app shell with shared data access and navigation.
 
@@ -266,12 +269,12 @@ For general investor education, see [SEBI Investor](https://investor.sebi.gov.in
 
 ## 8. Immediate next milestone
 
-1. Install the added Streamlit and Plotly dependencies in the project environment.
-2. Launch `python -m streamlit run dashboard/app.py` from the project root and fix any runtime errors.
-3. Review backfill coverage and compare the visible values against the generated CSV reports.
-4. Refine the app layout, filters and beginner explanations based on a local visual review.
-5. Link the local app from the Notion home page and retain the Daily Index Snapshots sync.
-6. Decide whether monthly Notion rollups are useful after the interactive charts are available.
-7. Test remote embedding only if/when the app is deployed privately over HTTPS; keep local use as the first milestone.
+1. Add the pooled Neon `DATABASE_URL` to Streamlit deployment secrets; never commit or paste the connection string into source control.
+2. Redeploy and confirm the Streamlit host can reach Neon; it must not depend on the local `.env` or SQLite archive.
+3. Review backfill coverage and compare visible values against the reports generated from Postgres.
+4. Refine app layout, filters and beginner explanations based on a visual review.
+5. Link the deployed app from the Notion home page and retain the existing Daily Index Snapshots sync.
+6. Decide whether monthly Notion rollups are useful after interactive charts are available.
+7. Test embedding only if the app is deployed privately over HTTPS and the chosen host permits protected embedding.
 
 This sequence uses the completed historical data and existing automation, keeps Notion as the central workspace, and puts interactive charting in the custom app where it can use the full time series.

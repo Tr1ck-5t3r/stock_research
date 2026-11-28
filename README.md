@@ -6,7 +6,7 @@ Educational market research only. This project does not place trades or make per
 
 ```text
 Official Nifty Indices (primary PR/TRI) ─┐
-                                         ├─> immutable CSV archive ─> SQLite canonical store ─> Parquet + reports ─> Notion snapshots
+                                         ├─> immutable CSV archive ─> Neon Postgres canonical store ─> Parquet + reports ─> Notion snapshots
 Yahoo Finance (secondary PR check) ──────┘
 ```
 
@@ -22,27 +22,30 @@ The Nifty historical-data page exposes the official data used here, but the webs
 | Path | Purpose |
 |---|---|
 | `src/sources/` | Official Nifty history and Yahoo cross-check clients |
-| `src/storage/` | SQLite schema, legacy CSV import, UPSERT and consistent backup |
+| `src/storage/` | Postgres schema, Neon connection and idempotent UPSERT |
+| `src/migrate_sqlite_to_postgres.py` | One-time, repeatable SQLite-to-Postgres migration |
 | `data/raw/archive/` | Immutable source snapshots, separated by source; filenames include index, series, date range and retrieval time |
-| `data/raw/nifty_*.csv` | Original Yahoo CSVs retained in place and imported once into SQLite |
-| `data/market_research.sqlite` | Canonical query store; rows are unique by index, observation date, series type and source |
+| `data/raw/nifty_*.csv` | Original Yahoo CSVs retained as legacy inputs |
+| `data/market_research.sqlite` | Preserved SQLite migration source; no longer used by the running app or pipeline |
 | `data/processed/` | Regenerable Parquet and daily indicator CSV exports |
 | `data/reports/` | Latest summary, coverage, source comparison, quality and correlation CSVs, plus automation log |
-| `data/backups/` | Online SQLite backups created after successful runs |
+| `.env` | Neon URLs and Notion credentials; ignored by Git and never print/commit it |
 | `data/calendar/` | NSE equity market holiday calendar used by the schedule guard |
 
-The database includes both provider records so differences remain inspectable. Reports use `nifty_indices` as the primary source and compare it to `yahoo_finance` only where dates overlap.
+Neon Postgres includes both provider records so differences remain inspectable. Reports use `nifty_indices` as the primary source and compare it to `yahoo_finance` only where dates overlap. `DATABASE_URL` is the pooled URL for normal Python app traffic; `DATABASE_URL_UNPOOLED` is reserved for schema migration and bulk transfer. The project uses the pure-Python `pg8000` driver.
 
-## First run
+## Neon setup and SQLite migration
 
-Install dependencies and do the initial history collection. `--backfill` fetches from the target start even if the local store already has newer rows; it does not delete records or overwrite old raw snapshots.
+Neon is linked to the `production` branch. Install Python dependencies, apply the Neon configuration, then copy the existing backfill into Postgres. The migration reads SQLite in read-only mode, uses conflict-safe upserts, verifies counts, and can be safely repeated.
 
 ```powershell
 python -m pip install -r requirements.txt
-python -m src.run_daily --backfill
+neon deploy
+python -m src.migrate_sqlite_to_postgres
+python -m src.analyze_indices
 ```
 
-The first collection can take a few minutes because official history is fetched in dated chunks. It imports the original CSVs without modifying them, downloads official PR/TRI and Yahoo cross-check series, writes SQLite, creates analytical outputs, optionally syncs Notion, and backs up the database.
+The existing `data/market_research.sqlite` remains unchanged as a rollback/archive copy. New collection, analysis and dashboard queries use Neon Postgres. Do not run another ten-year source backfill just to move the existing data.
 
 For a later data refresh or analysis rebuild:
 
@@ -70,7 +73,7 @@ Returns are historical changes, not forecasts. Volatility describes variability.
 
 ## Local Streamlit dashboard
 
-The first interactive dashboard reads from the canonical SQLite database in read-only mode and reuses the index analysis functions. It does not write or alter market observations. It includes Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre pages. The app displays historical data and explanations; it does not generate buy/sell signals.
+The first interactive dashboard reads from Neon Postgres in read-only mode and reuses the index analysis functions. It does not write or alter market observations. It includes Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre pages. The app displays historical data and explanations; it does not generate buy/sell signals.
 
 Install the dashboard dependencies (or install all project dependencies) and launch it from the project root:
 
@@ -79,9 +82,9 @@ python -m pip install -r requirements.txt
 python -m streamlit run dashboard/app.py
 ```
 
-Open the local URL printed by Streamlit, usually `http://localhost:8501`. The dashboard expects `data/market_research.sqlite` to exist. After scheduled collection and analysis updates SQLite, use **Refresh** in Streamlit or wait for the cached data (up to three minutes) to expire. A local app link can be placed on the Notion research home page for use on the same computer. Embedding for remote access requires a private HTTPS deployment, access controls and an embed check; do not expose the SQLite file or publish portfolio data to make the app accessible.
+Open the local URL printed by Streamlit, usually `http://localhost:8501`. The dashboard connects to Neon using `DATABASE_URL` from the project `.env` locally, or Streamlit secrets when hosted. After scheduled collection, use **Refresh** or wait for the cache (up to three minutes) to expire. A local app link can be placed on the Notion research home page for use on the same computer. Embedding remotely requires HTTPS, access controls and an embed check; never expose database credentials.
 
-The custom app is the interactive charting layer; Notion remains the research workspace and continues receiving selected daily snapshots through `src/notion_sync.py`. Full daily history remains local in SQLite/Parquet. For framework architecture, see [Streamlit multipage apps](https://docs.streamlit.io/develop/concepts/multipage-apps/overview); for external content behavior, see [Notion embeds](https://www.notion.com/help/embed-and-connect-other-apps).
+The custom app is the interactive charting layer; Notion remains the research workspace and continues receiving selected daily snapshots through `src/notion_sync.py`. Full daily history remains in Neon Postgres and regenerable Parquet exports. For framework architecture, see [Streamlit multipage apps](https://docs.streamlit.io/develop/concepts/multipage-apps/overview); for external content behavior, see [Notion embeds](https://www.notion.com/help/embed-and-connect-other-apps).
 
 ## Index guide
 
@@ -116,7 +119,7 @@ The runner skips weekends, listed market holidays and already-complete market da
 
 The holiday file is intentionally year-scoped. Add each new year's official trading holidays and special sessions from the [Nifty Indices holiday calendar](https://www.niftyindices.com/resources/holiday-calendar) to `data/calendar/nse_equity_holidays.csv`. The runner fails clearly if the scheduled year is missing, instead of mistaking an unknown holiday for a failed provider.
 
-On success, SQLite's backup API writes a timestamped consistent copy under `data/backups/`. For cloud scheduling later, use durable database/object storage; GitHub Actions runners do not preserve local files between runs.
+Run history is stored in Neon Postgres. The SQLite file is retained as a pre-migration archive; the pipeline no longer writes SQLite backups. Confirm the restore/PITR retention on your Neon plan and periodically verify a restore path before relying on it as the only backup.
 
 ## Notion reporting
 

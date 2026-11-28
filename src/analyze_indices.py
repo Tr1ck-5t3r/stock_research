@@ -12,7 +12,7 @@ from src.config import (
     REPORT_DIR,
     YAHOO_MISMATCH_WARNING_PCT,
 )
-from src.storage.sqlite_store import load_observations
+from src.storage.postgres_store import load_observations
 
 TRADING_DAYS = 252
 PRIMARY_SOURCE = "nifty_indices"
@@ -39,7 +39,7 @@ def indicators(observations: pd.DataFrame) -> pd.DataFrame:
         group["series_type"] = series_type
         parts.append(group)
     if not parts:
-        raise RuntimeError("No official Nifty observations in SQLite; run python -m src.download_indices first.")
+        raise RuntimeError("No official Nifty observations in Postgres; run python -m src.migrate_sqlite_to_postgres first.")
     result = pd.concat(parts, ignore_index=True)
     return result.sort_values(["index_name", "series_type", "observation_date"])
 
@@ -156,7 +156,7 @@ def main() -> None:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     observations = load_observations()
     if observations.empty:
-        raise RuntimeError("SQLite contains no observations. Run python -m src.download_indices first.")
+        raise RuntimeError("Postgres contains no observations. Run python -m src.migrate_sqlite_to_postgres first.")
     daily = indicators(observations)
     summary = latest_summary(daily)
     coverage = coverage_report(observations)
@@ -164,7 +164,7 @@ def main() -> None:
     quality = quality_report(observations)
 
     # Raw provider inputs are retained as immutable CSV snapshots. These
-    # Parquet files are regenerable analytical exports from SQLite.
+    # Parquet files are regenerable analytical exports from Postgres.
     observations.to_parquet(PROCESSED_DIR / "index_observations.parquet", index=False)
     daily.to_parquet(PROCESSED_DIR / "index_indicators.parquet", index=False)
     daily.to_csv(PROCESSED_DIR / "index_indicators.csv", index=False, date_format="%Y-%m-%d")

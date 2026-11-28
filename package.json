@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Neon infrastructure configuration for the Python stock research project.",
+  "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11"
+  }
+}
