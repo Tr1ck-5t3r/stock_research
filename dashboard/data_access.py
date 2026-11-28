@@ -39,7 +39,7 @@ def load_dashboard_data() -> dict[str, pd.DataFrame]:
             rows = connection.run(
                 "SELECT run_id, started_at_utc, finished_at_utc, status, message "
                 "FROM run_log ORDER BY started_at_utc DESC LIMIT 20"
-            ).fetchall()
+            )
         runs = pd.DataFrame.from_records(
             rows,
             columns=["run_id", "started_at_utc", "finished_at_utc", "status", "message"],
