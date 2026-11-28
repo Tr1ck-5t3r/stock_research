@@ -1,6 +1,16 @@
 """Entry point for the local Indian Stock Market Research Lab dashboard."""
 
+import sys
+from pathlib import Path
+
 import streamlit as st
+
+# Streamlit Cloud can execute this file with `dashboard/` as the script path,
+# which does not always put the repository root on sys.path. Add it explicitly
+# so both `dashboard.*` and the existing `src.*` project imports resolve.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from dashboard.pages.data_quality import render as data_quality
 from dashboard.pages.index_explorer import render as index_explorer
