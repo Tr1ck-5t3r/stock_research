@@ -1,0 +1,12 @@
+.env
+.streamlit/secrets.toml
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/processed/
+data/reports/
+data/raw/fundamentals/
+data/raw/archive/
+data/backups/
+data/market_research.sqlite*

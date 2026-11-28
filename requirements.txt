@@ -1,0 +1,7 @@
+pandas>=2.0
+yfinance>=0.2.50
+requests>=2.31
+python-dotenv>=1.0
+pyarrow>=17.0
+streamlit>=1.49
+plotly>=5.24
