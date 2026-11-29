@@ -10,7 +10,7 @@ Official Nifty Indices (primary PR/TRI) ─┐
 Yahoo Finance (secondary PR check) ──────┘
 ```
 
-- The selected scope is NIFTY 50, NIFTY NEXT 50, NIFTY BANK, NIFTY IT, NIFTY AUTO, NIFTY PHARMA, and NIFTY FMCG, plus NIFTY 50 TRI.
+- The selected scope includes NIFTY 50, NIFTY 500, NIFTY NEXT 50, NIFTY MIDCAP 150, NIFTY SMALLCAP 250, NIFTY BANK, NIFTY IT, NIFTY AUTO, NIFTY PHARMA, and NIFTY FMCG, plus NIFTY 50 TRI.
 - Historical coverage starts at **2016-11-28**. This is a minimum collection target; the pipeline never deletes older observations. Each series' actual first and last available date is reported separately.
 - Official Nifty price-return history is primary. NIFTY 50 Total Return Index is collected as a separate series because it includes reinvested dividends; do not treat it as the same series as NIFTY 50 PR. [Nifty Indices historical reports](https://www.niftyindices.com/reports/historical-data), [TRI explanation](https://www.niftyindices.com/resources/index-concepts/total-return-index)
 - Yahoo is stored separately and used only as a cross-check. It is never substituted for an unavailable official observation.
@@ -73,7 +73,7 @@ Returns are historical changes, not forecasts. Volatility describes variability.
 
 ## Local Streamlit dashboard
 
-The first interactive dashboard reads from Neon Postgres in read-only mode and reuses the index analysis functions. It does not write or alter market observations. It includes Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre pages. The app displays historical data and explanations; it does not generate buy/sell signals.
+The first interactive dashboard reads from Neon Postgres in read-only mode and reuses the index analysis functions. It does not write or alter market observations. It includes Market Overview, Index Explorer, Index Comparison, Technical Analysis and Data Quality Centre pages. The app displays historical data and explanations; it does not generate buy/sell signals.
 
 Install the dashboard dependencies (or install all project dependencies) and launch it from the project root:
 
@@ -84,6 +84,8 @@ python -m streamlit run dashboard/app.py
 
 Open the local URL printed by Streamlit, usually `http://localhost:8501`. The dashboard connects to Neon using `DATABASE_URL` from the project `.env` locally, or Streamlit secrets when hosted. After scheduled collection, use **Refresh** or wait for the cache (up to three minutes) to expire. A local app link can be placed on the Notion research home page for use on the same computer. Embedding remotely requires HTTPS, access controls and an embed check; never expose database credentials.
 
+To add the newly configured NIFTY 500, NIFTY MIDCAP 150 and NIFTY SMALLCAP 250 histories, run `python -m src.download_indices --backfill` once, then `python -m src.analyze_indices` and `python -m src.notion_sync`. This fetches official Nifty history from the configured history start date, upserts it to Neon, rebuilds reports, and updates the latest Notion snapshots. Regular `python -m src.run_daily` collection will include these series from then on. New series currently use Nifty Indices as the source of record; Yahoo validation is only run for configured tickers.
+
 The custom app is the interactive charting layer; Notion remains the research workspace and continues receiving selected daily snapshots through `src/notion_sync.py`. Full daily history remains in Neon Postgres and regenerable Parquet exports. For framework architecture, see [Streamlit multipage apps](https://docs.streamlit.io/develop/concepts/multipage-apps/overview); for external content behavior, see [Notion embeds](https://www.notion.com/help/embed-and-connect-other-apps).
 
 ## Index guide
@@ -92,7 +94,10 @@ The custom app is the interactive charting layer; Notion remains the research wo
 |---|---|
 | [NIFTY 50](https://niftyindices.com/indices/equity/broad-based-indices/NIFTY--50) | Main large-company market benchmark; compare sector performance against this. The price index excludes ordinary dividends. |
 | [NIFTY 50 TRI](https://www.niftyindices.com/resources/index-concepts/total-return-index) | NIFTY 50 plus dividends reinvested; a more suitable total-return benchmark for investments that receive dividends. |
+| [NIFTY 500](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-500) | Broad view of 500 eligible companies selected using market capitalization and turnover; use it to broaden the market benchmark beyond NIFTY 50. |
 | [NIFTY NEXT 50](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-next-50) | NIFTY 100 constituents outside NIFTY 50; a separate large-company segment. |
+| [NIFTY MIDCAP 150](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-midcap-150) | Companies ranked 101–250 within NIFTY 500 by full market capitalization; tracks the mid-cap segment. |
+| [NIFTY SMALLCAP 250](https://www.niftyindices.com/indices/equity/broad-based-indices/niftysmallcap250) | Companies ranked 251–500 within NIFTY 500; tracks the small-cap segment, which can have greater volatility and liquidity risk. |
 | [NIFTY BANK](https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-bank) | Behavior of large, liquid banks; concentrated and not a whole-market proxy. |
 | [NIFTY IT](https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-it) | Indian IT-services, software, hardware and related businesses. |
 | [NIFTY AUTO](https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-auto) | Automobile manufacturers and related businesses; a sector view. |

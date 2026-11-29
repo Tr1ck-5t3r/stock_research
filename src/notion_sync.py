@@ -9,6 +9,7 @@ import requests
 from dotenv import load_dotenv
 
 from src.config import BASE_DIR, OFFICIAL_HISTORY_URL, REPORT_DIR
+from src.storage.postgres_store import connect
 
 NOTION_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2026-03-11"
@@ -72,7 +73,7 @@ def notion_properties(row: pd.Series, coverage: pd.Series) -> dict[str, Any]:
             "number": float(coverage["CAGR Actual Coverage"])
             if pd.notna(coverage["CAGR Actual Coverage"]) else None
         },
-        "Source": {"url": OFFICIAL_HISTORY_URL},
+        "Source": {"url": str(row.get("Source URL") or OFFICIAL_HISTORY_URL)},
     }
     for column in (
         "Daily Return", "Return 1M", "Return 3M", "Return 1Y",
@@ -82,6 +83,60 @@ def notion_properties(row: pd.Series, coverage: pd.Series) -> dict[str, Any]:
         value = row.get(column)
         props[column] = {"number": float(value) if pd.notna(value) else None}
     return props
+
+
+def sync_macro_observations(api: NotionAPI, database_id: str) -> tuple[int, int]:
+    """Upsert only the latest Neon observation for each macro indicator/source."""
+    database = api.request("GET", f"/databases/{database_id}")
+    sources = database.get("data_sources", [])
+    if not sources:
+        raise RuntimeError("Macro Notion database has no data source or is not shared with the integration.")
+    source_id = sources[0]["id"]
+    existing = {}
+    cursor = None
+    while True:
+        payload = {"page_size": 100}
+        if cursor:
+            payload["start_cursor"] = cursor
+        page = api.request("POST", f"/data_sources/{source_id}/query", payload)
+        for item in page.get("results", []):
+            props = item.get("properties", {})
+            title_items = props.get("Name", {}).get("title", [])
+            if title_items:
+                existing[title_items[0].get("plain_text", "")] = item["id"]
+        if not page.get("has_more"):
+            break
+        cursor = page.get("next_cursor")
+
+    with connect() as db:
+        rows = db.run("""SELECT DISTINCT ON (indicator_id, source)
+            indicator_id, observation_date, value, unit, source,
+            source_url, retrieved_at_utc, raw_archive_path
+            FROM macro_observations
+            ORDER BY indicator_id, source, observation_date DESC""")
+    created = updated = 0
+    for indicator, observation_date, value, unit, source, source_url, retrieved_at, archive_path in rows:
+        title = f"{indicator} - {source} - {observation_date}"
+        properties = {
+            "Name": {"title": [{"text": {"content": title}}]},
+            "Observation Date": {"date": {"start": observation_date.isoformat()}},
+            "Indicator ID": {"rich_text": [{"text": {"content": indicator}}]},
+            "Value": {"number": float(value)},
+            "Unit": {"rich_text": [{"text": {"content": unit}}]},
+            "Source": {"rich_text": [{"text": {"content": source}}]},
+            "Source URL": {"url": source_url},
+            "Retrieved At UTC": {"date": {"start": pd.Timestamp(retrieved_at).isoformat()}},
+            "Raw Archive Path": {"rich_text": [{"text": {"content": str(archive_path or "")[:2000]}}]},
+        }
+        if title in existing:
+            api.request("PATCH", f"/pages/{existing[title]}", {"properties": properties})
+            updated += 1
+        else:
+            api.request("POST", "/pages", {"parent": {"data_source_id": source_id}, "properties": properties})
+            created += 1
+            existing[title] = "created"
+        time.sleep(0.35)
+    return created, updated
 
 
 def main() -> None:
@@ -148,6 +203,13 @@ def main() -> None:
         # Notion's published average limit is 3 requests/second.
         time.sleep(0.35)
     print(f"Notion sync finished: {created} rows created, {updated} rows updated.")
+
+    macro_database_id = os.getenv("NOTION_MACRO_DATABASE_ID", "427a7b9bbd91800195f9d758ee079728")
+    if macro_database_id:
+        macro_created, macro_updated = sync_macro_observations(api, macro_database_id)
+        print(f"Notion macro sync finished: {macro_created} rows created, {macro_updated} rows updated.")
+    else:
+        print("Macro observations remain in Neon; set NOTION_MACRO_DATABASE_ID to a dedicated macro database to sync them to Notion.")
 
 
 if __name__ == "__main__":

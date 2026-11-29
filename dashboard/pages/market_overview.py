@@ -1,94 +1,83 @@
-"""Market overview page."""
-
+"""Low-clutter latest-value dashboard home."""
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from dashboard.components import explain_metric, metric_card
-from dashboard.data_access import (
-    format_number,
-    format_percent,
-    freshness_label,
-    latest_market_date,
-    latest_run,
-    load_dashboard_data,
-)
+from dashboard.data_access import load_dashboard_data
+
+
+def _latest_trend(frame: pd.DataFrame, key: str, value: str, date: str) -> pd.DataFrame:
+    if frame.empty:
+        return pd.DataFrame()
+    rows = frame.sort_values(date).groupby(key, sort=True).tail(2).copy()
+    rows["Previous"] = rows.groupby(key)[value].shift(1)
+    latest = rows.groupby(key, as_index=False).tail(1).copy()
+    latest["Change %"] = latest[value].div(latest["Previous"]).sub(1)
+    latest["Trend"] = latest["Change %"].apply(
+        lambda x: "Up" if pd.notna(x) and x > 0 else ("Down" if pd.notna(x) and x < 0 else "Flat" if pd.notna(x) else "—")
+    )
+    return latest
 
 
 def render() -> None:
     st.title("Market overview")
-    st.caption("A dated summary of the Nifty market data collected by this project.")
+    st.caption("Latest values and direction versus the previous available observation. Open a detail page for history and context.")
     try:
         data = load_dashboard_data()
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         st.error(str(exc))
         st.stop()
 
-    market_date = latest_market_date(data)
-    freshness, freshness_state = freshness_label(market_date)
-    latest = data["summary"].sort_values(["Index", "Series Type"])
-    nifty = latest[latest["Index"].eq("NIFTY 50")].set_index("Series Type")
+    index_frame = data["observations"].query("source == 'nifty_indices'").copy()
+    index_frame["Series"] = index_frame["index_name"] + " · " + index_frame["series_type"]
+    index_latest = _latest_trend(index_frame, "Series", "close", "observation_date")
+    macro_frame = data["macro"].copy()
+    if not macro_frame.empty:
+        macro_frame["Series"] = macro_frame["indicator_id"].str.replace("_", " ").str.title() + " · " + macro_frame["source"]
+    macro_latest = _latest_trend(macro_frame, "Series", "value", "observation_date")
+    view = st.radio("Overview display", ["Graphical", "Tabular"], horizontal=True, key="overview_display")
 
-    status_col, date_col, run_col = st.columns(3)
-    with status_col:
-        st.metric("Data status", freshness)
-    with date_col:
-        st.metric("Latest market date", market_date.strftime("%d %b %Y") if pd.notna(market_date) else "—")
-    with run_col:
-        run = latest_run(data)
-        st.metric("Last pipeline run", str(run["status"]).title() if run is not None else "No run record")
-
-    if freshness_state == "warning":
-        st.warning("The saved official data may be stale. Check the scheduled run and the Data Quality Centre.")
-
-    if "PR" in nifty.index:
-        pr = nifty.loc["PR"]
-        tri = nifty.loc["TRI"] if "TRI" in nifty.index else None
-        cols = st.columns(4)
-        with cols[0]:
-            metric_card("NIFTY 50 PR close", format_number(pr["Close"]), "Price index level; dividends are not included.")
-        with cols[1]:
-            metric_card("NIFTY 50 PR · 1Y", format_percent(pr["Return 1Y"]), "Change over roughly 252 market sessions; historical, not a forecast.")
-        with cols[2]:
-            metric_card("NIFTY 50 TRI close", format_number(tri["Close"]) if tri is not None else "—", "Total-return index level; includes reinvested dividends per index methodology.")
-        with cols[3]:
-            metric_card("NIFTY 50 TRI · 1Y", format_percent(tri["Return 1Y"]) if tri is not None else "—", "Dividend-inclusive historical change over roughly 252 market sessions.")
-
-    explain_metric("PR and TRI", "PR (Price Return) tracks index price changes. TRI (Total Return Index) also accounts for dividends reinvested according to the index methodology. A fund's own return can still differ because of fees, tracking difference and other costs.")
-    explain_metric("CAGR", "Compound annual growth rate is a smoothed start-to-end annualized rate. It does not show the path taken or the ups and downs along the way.")
-    explain_metric("Volatility", "Annualized realized volatility describes how much past daily returns varied over the measured window. It is not a probability or prediction of future losses.")
-    explain_metric("Drawdown", "Drawdown is the fall from a previous high. The one-year figure uses a rolling 252-session high; historical drawdown and one-year drawdown answer different questions.")
-
-    st.subheader("Recent relative performance")
-    window = st.selectbox("Lookback", ["1 year", "3 years", "5 years", "All available"], index=0, key="overview_lookback")
-    days = {"1 year": 365, "3 years": 365 * 3, "5 years": 365 * 5, "All available": None}[window]
-    daily = data["daily"]
-    names = ["NIFTY 50", "NIFTY NEXT 50", "NIFTY BANK", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG"]
-    chosen = daily[daily["index_name"].isin(names) & daily["series_type"].eq("PR")].copy()
-    end = chosen["observation_date"].max()
-    start = chosen["observation_date"].min() if days is None else end - pd.Timedelta(days=days)
-    chosen = chosen[chosen["observation_date"].ge(start)]
-    common_start = chosen.groupby("index_name")["observation_date"].min().max()
-    chosen = chosen[chosen["observation_date"].ge(common_start)].sort_values("observation_date")
-    chosen["Rebased Value"] = chosen.groupby("index_name")["close"].transform(lambda series: 100 * series / series.iloc[0])
-    if not chosen.empty:
-        fig = px.line(chosen, x="observation_date", y="Rebased Value", color="index_name", title="Price indexes rebased to 100 on a shared start date")
-        fig.update_layout(xaxis_title="Date", yaxis_title="Index value (start = 100)", hovermode="x unified", legend_title="Index")
+    st.subheader("NIFTY indexes")
+    if index_latest.empty:
+        st.info("No official index observations are available yet.")
+    elif view == "Graphical":
+        chart = index_latest.copy()
+        chart["Change %"] *= 100
+        fig = px.bar(chart.sort_values("Change %"), x="Change %", y="Series", color="Trend", orientation="h",
+                     custom_data=["close", "observation_date"], color_discrete_map={"Up": "#16876b", "Down": "#cc5a52", "Flat": "#8a94a6"},
+                     labels={"Change %": "Change vs previous observation (%)", "Series": "Index"})
+        fig.update_traces(hovertemplate="%{y}<br>Latest: %{customdata[0]:,.2f}<br>Change: %{x:+.2f}%<br>Date: %{customdata[1]|%Y-%m-%d}<extra></extra>")
+        fig.add_vline(x=0, line_color="#8a94a6", line_width=1)
+        fig.update_layout(height=max(300, 34 * len(chart)), showlegend=False, margin=dict(l=8, r=8, t=10, b=10))
         st.plotly_chart(fig, use_container_width=True)
-        st.caption(f"Common comparison starts {common_start:%d %b %Y}. These are price-return (PR) indexes; the sector indexes are not the whole market.")
+    else:
+        show = index_latest.rename(columns={"Series": "Index / series", "observation_date": "Date", "close": "Latest value"})
+        show["Change %"] *= 100
+        st.dataframe(show[["Index / series", "Date", "Latest value", "Trend", "Change %"]], hide_index=True, width="stretch", column_config={
+            "Date": st.column_config.DateColumn(format="YYYY-MM-DD"),
+            "Latest value": st.column_config.NumberColumn(format="%,.2f"),
+            "Change %": st.column_config.NumberColumn(format="%+.2f%%"),
+        })
 
-    st.subheader("Latest official snapshots")
-    display = latest[["Date", "Index", "Series Type", "Close", "Return 1M", "Return 3M", "Return 1Y", "Volatility 1Y", "Max Drawdown 1Y"]].copy()
-    st.dataframe(display, hide_index=True, width="stretch", column_config={
-        "Date": st.column_config.DateColumn(format="YYYY-MM-DD"),
-        "Return 1M": st.column_config.NumberColumn(format="%.1%"),
-        "Return 3M": st.column_config.NumberColumn(format="%.1%"),
-        "Return 1Y": st.column_config.NumberColumn(format="%.1%"),
-        "Volatility 1Y": st.column_config.NumberColumn(format="%.1%"),
-        "Max Drawdown 1Y": st.column_config.NumberColumn(format="%.1%"),
-    })
-    st.caption("The table displays the latest available official observation for each index/series. Returns and risk measures describe historical data only.")
-
-    run = latest_run(data)
-    if run is not None:
-        st.caption(f"Last pipeline run: {run['status']} · {run['finished_at_utc'] or run['started_at_utc']} UTC")
+    st.subheader("Macro observations")
+    if macro_latest.empty:
+        st.info("No macro observations are stored yet. Run the macro collector to populate this table.")
+    elif view == "Graphical":
+        chart = macro_latest.copy()
+        chart["Change %"] *= 100
+        fig = px.bar(chart.sort_values("Change %"), x="Change %", y="Series", color="Trend", orientation="h",
+                     custom_data=["value", "unit", "observation_date"], color_discrete_map={"Up": "#16876b", "Down": "#cc5a52", "Flat": "#8a94a6"},
+                     labels={"Change %": "Change vs previous observation (%)", "Series": "Indicator"})
+        fig.update_traces(hovertemplate="%{y}<br>Latest: %{customdata[0]:,.4f} %{customdata[1]}<br>Change: %{x:+.2f}%<br>Date: %{customdata[2]|%Y-%m-%d}<extra></extra>")
+        fig.add_vline(x=0, line_color="#8a94a6", line_width=1)
+        fig.update_layout(height=max(250, 34 * len(chart)), showlegend=False, margin=dict(l=8, r=8, t=10, b=10))
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        show = macro_latest.rename(columns={"observation_date": "Date", "value": "Latest value", "unit": "Unit", "source": "Source"})
+        show["Change %"] *= 100
+        st.dataframe(show[["Series", "Date", "Latest value", "Unit", "Trend", "Change %", "Source"]], hide_index=True, width="stretch", column_config={
+            "Date": st.column_config.DateColumn(format="YYYY-MM-DD"),
+            "Latest value": st.column_config.NumberColumn(format="%,.4f"),
+            "Change %": st.column_config.NumberColumn(format="%+.2f%%"),
+        })
+    st.caption("Trend compares each series with its previous stored observation. This is a historical direction indicator, not a forecast or investment recommendation.")

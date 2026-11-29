@@ -32,6 +32,16 @@ INDEX_SYMBOLS = {
     "NIFTY NEXT 50": "^NSMIDCP",
 }
 
+# Official-history universe. The new broad-market segments do not have a
+# verified Yahoo symbol in this project, so they are collected from Nifty
+# Indices only and are intentionally excluded from secondary-source checks.
+INDEX_NAMES = [
+    *INDEX_SYMBOLS,
+    "NIFTY 500",
+    "NIFTY MIDCAP 150",
+    "NIFTY SMALLCAP 250",
+]
+
 SOURCE_URLS = {
     "NIFTY 50": "https://www.niftyindices.com/indices/equity/broad-based-indices/NIFTY--50",
     "NIFTY BANK": "https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-bank",
@@ -40,12 +50,16 @@ SOURCE_URLS = {
     "NIFTY PHARMA": "https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-pharma",
     "NIFTY FMCG": "https://www.niftyindices.com/indices/equity/sectoral-indices/nifty-fmcg",
     "NIFTY NEXT 50": "https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-next-50",
+    "NIFTY 500": "https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-500",
+    "NIFTY MIDCAP 150": "https://www.niftyindices.com/indices/equity/broad-based-indices/nifty-midcap-150",
+    "NIFTY SMALLCAP 250": "https://www.niftyindices.com/indices/equity/broad-based-indices/niftysmallcap250",
 }
 
 # Canonical names accepted by Nifty Indices' official historical-data page.
 INDEX_SERIES = [
-    {"index_name": name, "series_type": "PR", "official_name": name, "yahoo_ticker": ticker}
-    for name, ticker in INDEX_SYMBOLS.items()
+    {"index_name": name, "series_type": "PR", "official_name": name,
+     "yahoo_ticker": INDEX_SYMBOLS.get(name)}
+    for name in INDEX_NAMES
 ]
 INDEX_SERIES.append({
     "index_name": "NIFTY 50",
@@ -58,3 +72,21 @@ OFFICIAL_HISTORY_URL = "https://www.niftyindices.com/reports/historical-data"
 OFFICIAL_PRICE_ENDPOINT = "https://www.niftyindices.com/BackPage/getHistoricaldatatabletoString"
 OFFICIAL_TRI_ENDPOINT = "https://www.niftyindices.com/BackPage/getTotalReturnIndexString"
 YAHOO_HISTORY_URL = "https://finance.yahoo.com/"
+
+# Macro series are separate from index levels: frequency, units, and provider
+# revision rules differ. A series is auto-collected only when mapped to FRED.
+MACRO_INDICATORS = {
+    "RBI_REPO_RATE": {"display_name": "RBI Policy Repo Rate", "category": "india_economy", "source": "RBI", "source_url": "https://data.rbi.org.in/DBIE/#/dbie/home", "frequency": "event_based", "unit": "percent", "data_type": "interest_rate", "download_method": "rbi_dbie_excel"},
+    "INDIA_CPI_INFLATION": {"display_name": "India CPI Inflation", "category": "india_economy", "source": "MoSPI", "source_url": "https://esankhyiki.mospi.gov.in/macroindicators?product=cpi", "frequency": "monthly", "unit": "percent_yoy", "data_type": "inflation_rate", "download_method": "mospi_csv_or_api"},
+    "INDIA_10Y_GSEC_YIELD": {"display_name": "India 10-Year G-Sec Yield", "category": "india_economy", "source": "FBIL", "source_url": "https://www.fbil.org.in/", "frequency": "daily", "unit": "percent", "data_type": "bond_yield", "download_method": "fbil_historical_archive"},
+    "USD_INR": {"display_name": "USD / INR Reference Rate", "category": "india_economy", "source": "FBIL", "source_url": "https://www.fbil.org.in/", "frequency": "daily", "unit": "INR_per_USD", "data_type": "exchange_rate", "download_method": "fbil_reference_rate"},
+    "BRENT_CRUDE": {"display_name": "Brent Crude Oil", "category": "commodities", "source": "EIA", "source_url": "https://www.eia.gov/dnav/pet/hist/RBRTED.htm", "frequency": "daily", "unit": "USD_per_barrel", "data_type": "commodity_price", "download_method": "eia_excel"},
+    "US_10Y_TREASURY_YIELD": {"display_name": "US 10-Year Treasury Yield", "category": "global_economy", "source": "US Treasury", "source_url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value=all", "frequency": "daily", "unit": "percent", "data_type": "bond_yield", "download_method": "treasury_xml"},
+    "SP500": {"display_name": "S&P 500", "category": "global_equity", "source": "Yahoo Finance", "source_url": "https://finance.yahoo.com/quote/%5EGSPC/history/", "frequency": "daily", "unit": "index_points", "data_type": "equity_index", "download_method": "yfinance", "ticker": "^GSPC"},
+    "USD_INR": {"display_name": "USD / INR (RBI reference rate)", "category": "india_economy", "source": "RBI", "source_url": "https://www.rbi.org.in/Scripts/ReferenceRateArchive.aspx", "frequency": "daily", "unit": "INR_per_USD", "data_type": "exchange_rate", "download_method": "manual_excel"},
+    "NASDAQ_100": {"display_name": "NASDAQ 100", "category": "global_equity", "source": "Nasdaq", "source_url": "https://indexes.nasdaq.com/Index/History/NDX", "frequency": "daily", "unit": "index_points", "data_type": "equity_index", "download_method": "nasdaq_historical_download"},
+    "FII_DII_FLOWS": {"display_name": "FII/FPI and DII Trading Activity", "category": "institutional_activity", "source": "NSE", "source_url": "https://www.nseindia.com/reports/fii-dii/", "frequency": "daily", "unit": "INR_crore", "data_type": "institutional_flows", "measure_keys": ["buy_value", "sell_value", "net_value"], "categories": ["FII_FPI", "DII"], "download_method": "nse_csv"},
+}
+
+FRED_SERIES = {}
+FRED_CSV_URL_TEMPLATE = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"

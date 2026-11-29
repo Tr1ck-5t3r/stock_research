@@ -40,10 +40,22 @@ def load_dashboard_data() -> dict[str, pd.DataFrame]:
                 "SELECT run_id, started_at_utc, finished_at_utc, status, message "
                 "FROM run_log ORDER BY started_at_utc DESC LIMIT 20"
             )
+            macro_rows = connection.run(
+                "SELECT indicator_id, observation_date, value, unit, source, source_url, "
+                "retrieved_at_utc, raw_archive_path FROM macro_observations "
+                "ORDER BY indicator_id, source, observation_date"
+            )
         runs = pd.DataFrame.from_records(
             rows,
             columns=["run_id", "started_at_utc", "finished_at_utc", "status", "message"],
         )
+        macro = pd.DataFrame.from_records(macro_rows, columns=[
+            "indicator_id", "observation_date", "value", "unit", "source", "source_url",
+            "retrieved_at_utc", "raw_archive_path",
+        ])
+        if not macro.empty:
+            macro["observation_date"] = pd.to_datetime(macro["observation_date"])
+            macro["retrieved_at_utc"] = pd.to_datetime(macro["retrieved_at_utc"], utc=True)
     except Exception as exc:
         raise RuntimeError(f"Could not read the Neon Postgres research database: {exc}") from exc
 
@@ -59,6 +71,7 @@ def load_dashboard_data() -> dict[str, pd.DataFrame]:
         "comparison": cross_source_comparison(observations),
         "quality": quality_report(observations),
         "runs": runs,
+        "macro": macro,
     }
 
 

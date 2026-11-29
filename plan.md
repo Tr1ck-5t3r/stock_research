@@ -8,7 +8,7 @@ The dashboard is an educational research aid. It should explain what each measur
 
 | Area | Current implementation | Dashboard implication |
 |---|---|---|
-| Market universe | NIFTY 50, NIFTY NEXT 50, NIFTY BANK, NIFTY IT, NIFTY AUTO, NIFTY PHARMA, NIFTY FMCG, plus NIFTY 50 TRI | Start with these eight official series; do not expand the universe until the first dashboard is useful. |
+| Market universe | NIFTY 50, NIFTY 500, NIFTY NEXT 50, NIFTY MIDCAP 150, NIFTY SMALLCAP 250, NIFTY BANK, NIFTY IT, NIFTY AUTO, NIFTY PHARMA, NIFTY FMCG, plus NIFTY 50 TRI | The three new official PR series are configured but still need their initial backfill into Neon. NIFTY 50 also has TRI. Yahoo checks remain limited to indexes with configured Yahoo tickers. |
 | Collection | `src/download_indices.py`; official Nifty Indices history is primary, Yahoo Finance is a separate PR cross-check | Preserve primary-source labels and show cross-check warnings as data-quality information. |
 | Historical coverage | Backfill target begins 2016-11-28; each series reports its actual coverage | Use real start/end dates; do not imply every index has a full ten years if it did not exist or lacks data. |
 | Storage | Immutable source CSV archives plus canonical Neon Postgres on the `production` branch; the migrated SQLite file remains locally as a read-only rollback copy | Neon Postgres is now the source of truth. `DATABASE_URL` (pooled) serves normal app traffic; `DATABASE_URL_UNPOOLED` is used for schema changes and migration. |
@@ -16,7 +16,7 @@ The dashboard is an educational research aid. It should explain what each measur
 | Analysis and exports | `src/analyze_indices.py` writes `index_observations.parquet`, `index_indicators.parquet`/CSV, latest summary, coverage, source comparison, quality report and return correlation under `data/` | Reuse these outputs and calculations. Avoid duplicate calculations inside Notion. |
 | Existing indicators | Daily, 1-month, 3-month and 1-year return; 1-year realized volatility; 50/200-session averages; price vs averages; drawdown; coverage CAGR | These are the initial dashboard measures. RSI, valuation, market breadth and rolling-return distributions are not yet implemented. |
 | Notion | `src/notion_sync.py` upserts the latest row per index/series/date to the existing **Daily Index Snapshots** database, including indicators, coverage and official source link | Extend this integration for dashboard-friendly rollups only after preserving the existing snapshot workflow. The current sync does not backfill all ten years into Notion. |
-| Streamlit dashboard | `dashboard/` provides Market Overview, Index Explorer, Sector Comparison, Technical Analysis and Data Quality Centre. It reads Neon Postgres and reuses current analysis functions. | Python driver is pure-Python `pg8000`; the app reads with the pooled Neon URL. Python compilation, AppTest and a loopback health check passed. |
+| Streamlit dashboard | `dashboard/` provides Market Overview, Index Explorer, Index Comparison, Technical Analysis and Data Quality Centre. It reads Neon Postgres and reuses current analysis functions. | Python driver is pure-Python `pg8000`; the app reads with the pooled Neon URL. Python compilation, AppTest and a loopback health check passed before this index-universe extension. |
 | Automation | `src/run_daily.py` is intended for Windows Task Scheduler at 6:30 PM IST; it checks sessions/freshness, runs collection and analysis, and syncs Notion when configured. | Keep this schedule. Pipeline data and run history now go to Neon Postgres; the old SQLite backup step has been retired. Confirm Neon restore/PITR availability for the account plan. |
 | Fundamentals | Watchlist-based Yahoo Finance collection and ratio report exist as exploratory utilities | Treat these as secondary and unverified. Validate financial figures against company filings before showing them as conclusions. |
 
@@ -41,7 +41,10 @@ The dashboard is an educational research aid. It should explain what each measur
 |---|---|---|---|
 | NIFTY 50 PR | Price movement of the NIFTY 50 basket, excluding ordinary dividends | How has the headline large-company market price index moved? | Price-only returns understate an investor's dividend-inclusive return. |
 | NIFTY 50 TRI | NIFTY 50 total-return series with dividends reinvested | What does a dividend-inclusive NIFTY 50 benchmark history look like? | It is a benchmark series, not the return of a particular fund after its fees/tracking difference. |
+| NIFTY 500 PR | Broad 500-company index selected from the eligible universe using full market capitalization and average daily turnover | How does a much broader slice of eligible listed companies compare with NIFTY 50? | It is still an index, and constituents/weights change under methodology. |
 | NIFTY NEXT 50 PR | NIFTY 100 companies outside NIFTY 50 | How has the next large-company segment behaved? | It is not simply a safer or guaranteed future version of NIFTY 50. |
+| NIFTY MIDCAP 150 PR | Companies ranked 101–250 by full market capitalization within NIFTY 500 | Are mid-cap companies participating in market moves? | Mid-cap does not mean low risk; returns can differ sharply from large caps. |
+| NIFTY SMALLCAP 250 PR | Companies ranked 251–500 within NIFTY 500 | How are smaller listed companies behaving relative to large and mid caps? | Small-cap investments can carry higher volatility and liquidity risk. |
 | NIFTY BANK PR | Banking-sector index | How has the bank sector behaved relative to the broad benchmark? | Sector concentration makes it unsuitable as a whole-market proxy. |
 | NIFTY IT PR | Information-technology sector index | How has the IT sector behaved relative to the broad benchmark? | Sector results can differ substantially from the overall market. |
 | NIFTY AUTO PR | Automobile and related companies in the index methodology | How has the auto sector behaved? | It represents an index-defined sector basket, not every auto company. |
@@ -161,9 +164,9 @@ Notion API integration guidance: [Authorization](https://developers.notion.com/g
 
 ## 5. Implementation sequence
 
-### Phase 0 — Confirm the backfill and baseline (complete)
+### Phase 0 — Confirm the backfill and baseline (original universe complete; new indexes pending)
 
-- Confirm `data/reports/data_coverage.csv` for all eight official series; review actual start/end dates rather than relying only on the target flag.
+- Confirm `data/reports/data_coverage.csv` for all eleven official series after the new-index backfill; review actual start/end dates rather than relying only on the target flag.
 - Confirm latest summary date, source comparison and quality report exist.
 - Migrate the local SQLite observations to Neon Postgres; verify row counts and retain SQLite unchanged as a rollback copy.
 - Keep the normal scheduled collection running; do not repeat the ten-year backfill just to build a dashboard.
@@ -193,9 +196,9 @@ Notion API integration guidance: [Authorization](https://developers.notion.com/g
 
 ### Phase 3 — Deliver the first market pages
 
-- Market Overview: latest NIFTY 50 PR/TRI, performance periods, risk measures, data timestamp and source health.
-- Index Explorer: select any of the eight official series, inspect history, choose date range, view/download filtered data.
-- Sector Comparison: compare sectors and NIFTY NEXT 50 against NIFTY 50 on shared dates using rebased-to-100 values.
+- Market Overview: latest NIFTY 50 PR/TRI, broad-market segment and sector performance, risk measures, data timestamp and source health.
+- Index Explorer: select any official series, inspect history, choose date range, view/download filtered data.
+- Index Comparison: compare NIFTY 500, NIFTY NEXT 50, NIFTY MIDCAP 150, NIFTY SMALLCAP 250 and sectors against NIFTY 50 on shared dates using rebased-to-100 values.
 - Technical Analysis: plot close, 50/200-session averages, volatility and drawdown. Add RSI only after defining and validating its calculation.
 - Data Quality Centre: coverage, long date gaps, Yahoo comparisons, and last successful pipeline run.
 - Explain units, windows and limitations in the page. Do not label indicator states as buy/sell recommendations.

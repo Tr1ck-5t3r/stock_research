@@ -15,6 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from dashboard.pages.data_quality import render as data_quality
 from dashboard.pages.index_explorer import render as index_explorer
 from dashboard.pages.market_overview import render as market_overview
+from dashboard.pages.macro_explorer import render as macro_explorer
 from dashboard.pages.sector_comparison import render as sector_comparison
 from dashboard.pages.technical_analysis import render as technical_analysis
 
@@ -29,7 +30,8 @@ st.set_page_config(
 market_pages = [
     st.Page(market_overview, title="Market Overview", url_path="market-overview", icon="🏠", default=True),
     st.Page(index_explorer, title="Index Explorer", url_path="index-explorer", icon="🔎"),
-    st.Page(sector_comparison, title="Sector Comparison", url_path="sector-comparison", icon="📊"),
+    st.Page(macro_explorer, title="Macro Detail", url_path="macro-detail", icon="🌐"),
+    st.Page(sector_comparison, title="Index Comparison", url_path="index-comparison", icon="📊"),
     st.Page(technical_analysis, title="Technical Analysis", url_path="technical-analysis", icon="📉"),
 ]
 system_pages = [

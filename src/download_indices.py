@@ -16,6 +16,7 @@ from src.config import (
     SOURCE_RETRIES,
     SOURCE_BACKOFF_SECONDS,
     OFFICIAL_HISTORY_URL,
+    SOURCE_URLS,
 )
 from src.sources import nifty_indices, yahoo_finance
 from src.storage.raw_archive import archive_frame
@@ -88,9 +89,10 @@ def collect(backfill: bool = False, end_date: date | None = None) -> int:
         print(f"Official history: {name} {series_type} ({start} through {end})")
         try:
             frame = client.history(item["official_name"], series_type, start, end)
-            frame["source_url"] = OFFICIAL_HISTORY_URL
+            source_url = SOURCE_URLS.get(name, OFFICIAL_HISTORY_URL)
+            frame["source_url"] = source_url
             total_official += _write_pull(name, series_type, "nifty_indices", frame,
-                                          start, end, OFFICIAL_HISTORY_URL)
+                                          start, end, source_url)
         except Exception as exc:
             errors.append(f"Nifty {name}/{series_type}: {exc}")
 

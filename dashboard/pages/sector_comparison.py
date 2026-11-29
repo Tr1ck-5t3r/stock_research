@@ -1,4 +1,4 @@
-"""Compare sector and broad-market price indexes on common dates."""
+"""Compare broad-market segments and sector price indexes on common dates."""
 
 import pandas as pd
 import plotly.express as px
@@ -7,19 +7,23 @@ import streamlit as st
 from dashboard.data_access import load_dashboard_data
 
 
-SECTOR_NAMES = ["NIFTY BANK", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG", "NIFTY NEXT 50"]
+COMPARISON_NAMES = [
+    "NIFTY 500", "NIFTY NEXT 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250",
+    "NIFTY BANK", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG",
+]
 
 
 def render() -> None:
-    st.title("Sector comparison")
-    st.caption("Compare historical price-index performance with NIFTY 50 over common dates.")
+    st.title("Index comparison")
+    st.caption("Compare broad-market segments and sectors with NIFTY 50 over common dates.")
     try:
         data = load_dashboard_data()
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         st.error(str(exc))
         st.stop()
 
-    names = st.multiselect("Indexes", SECTOR_NAMES, default=SECTOR_NAMES)
+    segment_defaults = ["NIFTY 500", "NIFTY NEXT 50", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250"]
+    names = st.multiselect("Indexes", COMPARISON_NAMES, default=segment_defaults)
     period = st.selectbox("Lookback", ["1 year", "3 years", "5 years", "All available"], index=1)
     days = {"1 year": 365, "3 years": 365 * 3, "5 years": 365 * 5, "All available": None}[period]
     daily = data["daily"]
@@ -50,4 +54,4 @@ def render() -> None:
         "Rebased Value": st.column_config.NumberColumn(format="%.2f"),
         "Change since common start": st.column_config.NumberColumn(format="%.1%"),
     })
-    st.info("Sector indexes describe concentrated parts of the market. Past relative performance does not tell you which sector will perform best next.")
+    st.info("Mid-cap and small-cap indexes represent different company-size segments; sector indexes are concentrated by industry. Smaller companies can be more volatile and less liquid. Past relative performance does not predict which segment will lead next.")
